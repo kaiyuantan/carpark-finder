@@ -2,7 +2,7 @@
 
 A mobile-first web app for finding a Singapore HDB carpark that probably has space when you arrive. Search a destination and get a ranked list of nearby carparks, each labelled **Likely**, **Risky** or **Unlikely**. Probably-full carparks sink to the bottom and the rest sort by distance.
 
-No dependencies. Needs Node 22.5 or newer (it uses the built-in `node:sqlite`).
+No dependencies. Needs Node 22.13 or newer (it uses the built-in `node:sqlite`, which needs no flag from that version).
 
 ## Run it
 

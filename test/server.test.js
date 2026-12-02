@@ -2,6 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, createLimiter } from '../src/server.js';
 import { openDb } from '../src/db.js';
+import { DataSourceError } from '../src/hdb.js';
 
 let server;
 let base;
@@ -92,6 +93,26 @@ test('static handler never serves files outside public', async () => {
   for (const p of ['/%2e%2e/package.json', '/..%2fpackage.json', '/../package.json', '/%2e%2e%2f%2e%2e%2fpackage.json']) {
     const res = await fetch(`${base}${p}`);
     assert.doesNotMatch(await res.text(), /"name": "carpark-finder"/, p);
+  }
+});
+
+test('data source failures give 502 and app bugs give 500', async () => {
+  const origError = console.error;
+  console.error = () => {}; // Expected failures; keep test output clean.
+  try {
+    for (const [fail, status] of [[new DataSourceError('down'), 502], [new TypeError('bug'), 500]]) {
+      const app = createApp({
+        db,
+        loadCarparks: async () => fakeCarparks,
+        fetchAvailability: async () => { throw fail; },
+      });
+      await new Promise((r) => app.listen(0, '127.0.0.1', r));
+      const res = await fetch(`http://127.0.0.1:${app.address().port}/api/nearby?lat=1.3&lon=103.85`);
+      assert.equal(res.status, status);
+      app.close();
+    }
+  } finally {
+    console.error = origError;
   }
 });
 

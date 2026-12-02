@@ -3,7 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openDb } from './db.js';
-import { fetchAvailability as defaultFetchAvailability, loadCarparks as defaultLoadCarparks } from './hdb.js';
+import {
+  DataSourceError, fetchAvailability as defaultFetchAvailability, loadCarparks as defaultLoadCarparks,
+} from './hdb.js';
 import { searchPlaces } from './geocode.js';
 import { buildNearby, HORIZONS } from './nearby.js';
 import { inSingapore } from './geo.js';
@@ -109,8 +111,12 @@ export function createApp({
       if (url.pathname.startsWith('/api/')) return sendJson(res, 404, { error: 'Unknown endpoint' });
       return await serveStatic(url.pathname, res);
     } catch (err) {
-      console.error(`[server] ${url.pathname} failed: ${err.message}`);
-      return sendJson(res, 502, { error: 'Could not reach the carpark data source. Try again shortly.' });
+      if (err instanceof DataSourceError) {
+        console.error(`[server] ${url.pathname} data source error: ${err.message}`);
+        return sendJson(res, 502, { error: 'Could not reach the carpark data source. Try again shortly.' });
+      }
+      console.error(`[server] ${url.pathname} failed:`, err);
+      return sendJson(res, 500, { error: 'Something went wrong on the server.' });
     }
   });
 }

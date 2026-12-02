@@ -10,6 +10,8 @@ const RETENTION_DAYS = HISTORY_DAYS + 1;
 export function openDb(path = DEFAULT_DB_PATH) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
+  // WAL lets the server read while a separate recorder process writes; the timeout waits out brief locks.
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
   db.exec(`
     CREATE TABLE IF NOT EXISTS snapshots (
       carpark_no TEXT NOT NULL,
@@ -51,9 +53,10 @@ export function openDb(path = DEFAULT_DB_PATH) {
     recent(carparkNo, sinceMs) {
       return recent.all(carparkNo, sinceMs).map((r) => ({ ts: r.ts, lots: r.lots }));
     },
-    history(carparkNo, nowMs) {
+    /** History for the weekday and hour of `targetMs` (defaults to now), from the last two weeks. */
+    history(carparkNo, nowMs, targetMs = nowMs) {
       const from = nowMs - HISTORY_DAYS * 86400000;
-      const row = history.get(carparkNo, from, nowMs - 3600000, nowMs, nowMs);
+      const row = history.get(carparkNo, from, nowMs - 3600000, targetMs, targetMs);
       return { samples: row.n, days: row.days, avg: row.n > 0 ? row.avg_lots : null };
     },
     /** Deletes snapshots older than the retention window. Returns the number removed. */

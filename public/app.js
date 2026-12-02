@@ -12,6 +12,7 @@ const TREND_LABEL = { filling: 'filling up', emptying: 'emptying', steady: 'stea
 let destination = null; // { name, lat, lon }
 let horizon = 0;
 let requestId = 0;
+let searchId = 0;
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -42,7 +43,8 @@ const wazeUrl = (c) => `https://waze.com/ul?ll=${c.lat},${c.lon}&navigate=yes`;
 function describe(c) {
   const trend = TREND_LABEL[c.trend];
   const lots = horizon === 0 ? `${c.lots} of ${c.total} lots` : `~${c.expectedLots} lots expected (${c.lots} now)`;
-  const stale = c.stale ? `reading ${Math.round(c.ageMin / 60)} h old` : '';
+  const age = c.ageMin >= 90 ? `${Math.round(c.ageMin / 60)} h` : `${c.ageMin} min`;
+  const stale = c.stale ? `reading ${age} old` : '';
   return [lots, `${c.walkMin} min walk`, trend, stale].filter(Boolean).join(' · ');
 }
 
@@ -66,15 +68,20 @@ function renderRow(c) {
     el('a', { href: mapsUrl(c), target: '_blank', rel: 'noopener', text: 'Navigate' }));
 }
 
+function clearResults() {
+  listEl.replaceChildren();
+  bestEl.replaceChildren();
+  bestEl.hidden = true;
+}
+
 async function loadNearby() {
   if (!destination) return;
   const id = ++requestId;
+  clearResults(); // Never leave another destination's carparks on screen.
   setStatus(`Checking carparks near ${destination.name}…`);
   try {
     const data = await api('/api/nearby', { lat: destination.lat, lon: destination.lon, radius: 500, horizon });
     if (id !== requestId) return; // A newer request superseded this one.
-    listEl.replaceChildren();
-    bestEl.hidden = true;
     if (data.items.length === 0) {
       setStatus('No HDB carparks within 500 m. Try a nearby block or landmark.');
       return;
@@ -105,10 +112,12 @@ form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const q = input.value.trim();
   if (q.length < 3) return setStatus('Type at least 3 characters.', true);
+  const id = ++searchId;
   setStatus('Searching…');
   suggestions.hidden = true;
   try {
     const { results, unavailable } = await api('/api/search', { q });
+    if (id !== searchId) return; // A newer search superseded this one.
     if (results.length === 0) {
       return setStatus(unavailable
         ? 'Place search is temporarily unavailable. Try an HDB block address such as "Blk 270".'
@@ -123,7 +132,7 @@ form.addEventListener('submit', async (e) => {
     suggestions.hidden = false;
     setStatus('Pick the right place.');
   } catch (err) {
-    setStatus(err.message, true);
+    if (id === searchId) setStatus(err.message, true);
   }
 });
 

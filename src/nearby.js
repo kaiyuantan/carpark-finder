@@ -29,7 +29,7 @@ export function buildNearby({ lat, lon, radiusM, horizonMin, carparks, availabil
 
     const recent = db.recent(a.carparkNo, nowMs - TREND_LOOKBACK_MS);
     const perMinute = trendPerMinute([...recent, { ts: nowMs, lots: a.lots }], nowMs);
-    const hist = db.history(a.carparkNo, nowMs);
+    const hist = db.history(a.carparkNo, nowMs, nowMs + horizonMin * 60000); // Match the hour of arrival.
     const historyAvg = hasEnoughHistory(hist.days) ? hist.avg : null;
     const ageMin = readingAgeMinutes(a.updated, nowMs);
     const expected = expectedLots({ lots: a.lots, perMinute, horizonMin, historyAvg });

@@ -130,6 +130,8 @@ test('database records snapshots and answers recent and history queries', () => 
   assert.equal(h.samples, 1); // three weeks back falls outside the 14-day window
   assert.equal(h.days, 1);
   assert.equal(h.avg, 60);
+  // The target time picks the weekday and hour to match: an hour later has no history.
+  assert.equal(db.history('X1', now, now + 3600000).samples, 0);
   // Pruning drops rows older than the retention window and keeps recent ones.
   assert.equal(db.prune(now), 1);
   assert.equal(db.stats().snapshots, 3);
