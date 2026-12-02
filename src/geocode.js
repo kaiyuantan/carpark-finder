@@ -3,6 +3,10 @@ import { inSingapore } from './geo.js';
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
 // Nominatim's usage policy: identify the app and make at most one request per second.
 const USER_AGENT = 'carpark-finder/0.1 (open-source hobby project)';
+// Browsers set their own User-Agent and reject custom ones, so only Node sends it.
+const REQUEST_HEADERS = typeof document === 'undefined'
+  ? { 'User-Agent': USER_AGENT, Accept: 'application/json' }
+  : { Accept: 'application/json' };
 const MIN_GAP_MS = 1100;
 const CACHE_TTL_MS = 3600000;
 const CACHE_MAX = 200;
@@ -49,7 +53,7 @@ function throttled(fn) {
 async function nominatim(q) {
   const params = new URLSearchParams({ q, countrycodes: 'sg', format: 'jsonv2', limit: '5' });
   const res = await fetch(`${NOMINATIM_URL}?${params}`, {
-    headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+    headers: REQUEST_HEADERS,
     signal: AbortSignal.timeout(15000),
   });
   if (!res.ok) throw new Error(`Geocoder failed with HTTP ${res.status}`);

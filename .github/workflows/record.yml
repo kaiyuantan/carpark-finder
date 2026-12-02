@@ -1,0 +1,41 @@
+name: Record snapshot
+
+# Keeps the last hour of lot counts on the `data` branch so the Pages site can show trends.
+# GitHub may delay scheduled runs by several minutes, and pauses them after 60 days without repo activity.
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: record
+  cancel-in-progress: false
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Record snapshot
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          git fetch origin data:refs/remotes/origin/data || true
+          git show origin/data:recent.json > "$RUNNER_TEMP/out/recent.json" 2>/dev/null || true
+          node scripts/record-recent.js "$RUNNER_TEMP/out/recent.json"
+      - name: Publish to the data branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # One commit, force-pushed each time, so the branch never accumulates history.
+          git checkout --orphan data-new
+          git rm -rf --quiet .
+          cp "$RUNNER_TEMP/out/recent.json" recent.json
+          git add recent.json
+          git commit --quiet -m 'Update recent snapshots'
+          git push --force origin data-new:data

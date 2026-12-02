@@ -53,3 +53,13 @@ Carpark data from data.gov.sg, made available under the [Singapore Open Data Lic
 ## Licence
 
 MIT
+
+## GitHub Pages version
+
+A static build runs entirely in the browser at `https://<user>.github.io/carpark-finder/`. It calls the data.gov.sg and OpenStreetMap APIs directly (they allow cross-origin requests), so there is no server.
+
+- `npm run build:pages` assembles `dist/` (the page, the browser-safe modules from `src/`, and a config that switches the page to browser-side data).
+- `.github/workflows/pages.yml` runs the tests, builds, and deploys on every push to `main`. In the repo settings, set Pages > Source to **GitHub Actions**.
+- `.github/workflows/record.yml` runs every 15 minutes and keeps the last hour of lot counts on the `data` branch (one force-pushed commit, so no history builds up). The page reads that file to work out whether a carpark is filling up.
+
+Differences from the Node server: there is no long-term history, so the 15 and 30 minute predictions use the recent trend only. GitHub can delay scheduled runs by several minutes and pauses them after 60 days without repository activity, in which case trends disappear until you re-enable the workflow. Without the recorder data the page still shows live counts.

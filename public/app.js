@@ -1,3 +1,5 @@
+import { STATIC } from './config.js';
+
 const $ = (id) => document.getElementById(id);
 const form = $('search');
 const input = $('q');
@@ -31,6 +33,7 @@ function setStatus(text, isError = false) {
 }
 
 async function api(path, params) {
+  if (STATIC) return (await import('./static-api.js')).handle(path, params);
   const res = await fetch(`${path}?${new URLSearchParams(params)}`);
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
@@ -98,7 +101,7 @@ async function loadNearby() {
         ? `Live readings near ${destination.name} are out of date, so no Best bet. Treat the counts below with care.`
         : `No likely carpark within 500 m of ${destination.name}. These are the nearest, all probably full.`;
     }
-    setStatus(`${base}${noHistory && horizon > 0 ? ' Predictions use the current trend only until history builds up.' : ''}`);
+    setStatus(`${base}${noHistory && horizon > 0 ? ` Predictions use the recent trend only${STATIC ? '.' : ' until history builds up.'}` : ''}`);
   } catch (err) {
     if (id === requestId) setStatus(err.message, true);
   }

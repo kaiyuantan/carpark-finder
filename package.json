@@ -4,11 +4,14 @@
   "description": "Find a Singapore HDB carpark that probably has space when you arrive.",
   "type": "module",
   "private": true,
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node src/server.js",
     "record": "node src/recorder.js",
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "build:pages": "node scripts/build-pages.js"
   },
   "license": "MIT"
 }
