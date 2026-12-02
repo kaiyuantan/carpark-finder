@@ -96,16 +96,29 @@ export function loadCarparks(cachePath = DEFAULT_CARPARKS_CACHE) {
   if (carparksCache) return Promise.resolve(carparksCache);
   if (carparksInflight) return carparksInflight;
   carparksInflight = (async () => {
+    let stale = null;
     try {
       const cached = JSON.parse(await readFile(cachePath, 'utf8'));
-      if (Date.now() - cached.savedAt < CARPARKS_TTL_MS && Array.isArray(cached.carparks)) return cached.carparks;
+      if (Array.isArray(cached.carparks)) {
+        if (Date.now() - cached.savedAt < CARPARKS_TTL_MS) return cached.carparks;
+        stale = cached.carparks;
+      }
     } catch {
       // No usable cache; download below.
     }
-    const carparks = await downloadCarparks();
-    await mkdir(dirname(cachePath), { recursive: true });
-    await writeFile(cachePath, JSON.stringify({ savedAt: Date.now(), carparks }));
-    return carparks;
+    try {
+      const carparks = await downloadCarparks();
+      await mkdir(dirname(cachePath), { recursive: true });
+      await writeFile(cachePath, JSON.stringify({ savedAt: Date.now(), carparks }));
+      return carparks;
+    } catch (err) {
+      // An outdated carpark list beats a dead app: locations change rarely.
+      if (stale) {
+        console.warn(`[hdb] carpark refresh failed, using expired cache: ${err.message}`);
+        return stale;
+      }
+      throw err;
+    }
   })()
     .then((carparks) => {
       carparksCache = new Map(carparks.map((c) => [c.no, c]));

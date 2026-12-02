@@ -4,8 +4,9 @@
 export const TIERS = { LIKELY: 'likely', RISKY: 'risky', UNLIKELY: 'unlikely' };
 
 const TREND_WINDOW_MIN = 45;
+const MIN_TREND_SPAN_MIN = 10; // Readings seconds apart give wildly noisy slopes.
 const MAX_HISTORY_WEIGHT = 0.5;
-const MIN_HISTORY_SAMPLES = 4;
+const MIN_HISTORY_DAYS = 3; // Distinct days, so one unusual day is not treated as a pattern.
 
 /**
  * Lots gained per minute from snapshots within the trend window.
@@ -19,7 +20,7 @@ export function trendPerMinute(recent, nowMs) {
   const first = pts[0];
   const last = pts[pts.length - 1];
   const minutes = (last.ts - first.ts) / 60000;
-  if (minutes <= 0) return null;
+  if (minutes < MIN_TREND_SPAN_MIN) return null;
   return (last.lots - first.lots) / minutes;
 }
 
@@ -49,17 +50,18 @@ export function tierFor(expected) {
   return TIERS.LIKELY;
 }
 
-export function hasEnoughHistory(sampleCount) {
-  return sampleCount >= MIN_HISTORY_SAMPLES;
+export function hasEnoughHistory(distinctDays) {
+  return distinctDays >= MIN_HISTORY_DAYS;
 }
 
 const TIER_ORDER = { likely: 0, risky: 1, unlikely: 2 };
 
-// Probably-full carparks drop to the bottom; the rest sort by distance.
+// Probably-full and stale-reading carparks drop to the bottom; the rest sort by distance.
 export function rankCarparks(items) {
+  const sinks = (i) => (i.tier === TIERS.UNLIKELY || i.stale ? 1 : 0);
   return [...items].sort((a, b) => {
-    const aFull = a.tier === TIERS.UNLIKELY ? 1 : 0;
-    const bFull = b.tier === TIERS.UNLIKELY ? 1 : 0;
+    const aFull = sinks(a);
+    const bFull = sinks(b);
     if (aFull !== bFull) return aFull - bFull;
     if (a.distanceM !== b.distanceM) return a.distanceM - b.distanceM;
     return TIER_ORDER[a.tier] - TIER_ORDER[b.tier];

@@ -7,7 +7,7 @@ import {
 } from '../src/predict.js';
 import { parseAvailability, parseCarparkRecords } from '../src/hdb.js';
 import { openDb } from '../src/db.js';
-import { buildNearby } from '../src/nearby.js';
+import { buildNearby, readingAgeMinutes } from '../src/nearby.js';
 import { searchHdbAddresses } from '../src/geocode.js';
 
 test('SVY21 conversion lands on the right spot in Singapore', () => {
@@ -36,6 +36,32 @@ test('trend uses only points inside the window and needs two points', () => {
   assert.equal(trendLabel(slope), 'filling');
   assert.equal(trendLabel(null), 'unknown');
   assert.equal(trendPerMinute([{ ts: now - 120 * 60000, lots: 60 }, { ts: now, lots: 30 }], now), null);
+  // Readings seconds apart are noise, not a trend.
+  assert.equal(trendPerMinute([{ ts: now - 5000, lots: 41 }, { ts: now, lots: 40 }], now), null);
+});
+
+test('ranking also sinks stale readings', () => {
+  const ranked = rankCarparks([
+    { carparkNo: 'S', tier: 'likely', distanceM: 10, stale: true },
+    { carparkNo: 'F', tier: 'risky', distanceM: 400, stale: false },
+  ]);
+  assert.deepEqual(ranked.map((r) => r.carparkNo), ['F', 'S']);
+});
+
+test('reading age parses Singapore local time', () => {
+  const now = Date.parse('2026-12-02T05:00:00Z'); // 13:00 SGT
+  assert.equal(readingAgeMinutes('2026-12-02T12:30:00', now), 30);
+  assert.equal(readingAgeMinutes('garbage', now), null);
+});
+
+test('stale readings are flagged by buildNearby', () => {
+  const db = openDb(':memory:');
+  const now = Date.parse('2026-12-02T05:00:00Z');
+  const carparks = new Map([['OLD', { no: 'OLD', address: 'BLK OLD', lat: 1.3, lon: 103.85 }]]);
+  const availability = [{ carparkNo: 'OLD', lots: 80, total: 100, updated: '2026-12-02T08:00:00' }];
+  const [item] = buildNearby({ lat: 1.3, lon: 103.85, radiusM: 500, horizonMin: 0, carparks, availability, db, nowMs: now });
+  assert.equal(item.stale, true);
+  db.close();
 });
 
 test('expected lots extrapolate the trend and blend history', () => {
@@ -102,7 +128,11 @@ test('database records snapshots and answers recent and history queries', () => 
   db.insertMany([{ carparkNo: 'X1', lots: 80, total: 100 }], now - 3 * week);
   const h = db.history('X1', now);
   assert.equal(h.samples, 1); // three weeks back falls outside the 14-day window
+  assert.equal(h.days, 1);
   assert.equal(h.avg, 60);
+  // Pruning drops rows older than the retention window and keeps recent ones.
+  assert.equal(db.prune(now), 1);
+  assert.equal(db.stats().snapshots, 3);
   db.close();
 });
 
@@ -130,4 +160,6 @@ test('HDB address search matches case-insensitively and ignores short queries', 
   const carparks = new Map([['ACB', { address: 'BLK 270/271 ALBERT CENTRE BASEMENT CAR PARK', lat: 1.3, lon: 103.85 }]]);
   assert.equal(searchHdbAddresses('albert centre', carparks).length, 1);
   assert.equal(searchHdbAddresses('al', carparks).length, 0);
+  assert.equal(searchHdbAddresses('Blk 270 Albert Centre', carparks).length, 1);
+  assert.equal(searchHdbAddresses('blk 999 albert', carparks).length, 0);
 });

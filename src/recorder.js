@@ -8,7 +8,8 @@ export async function recordOnce(db, log = console) {
   const snapshot = await fetchAvailability({ force: true });
   const ts = Date.now();
   const n = db.insertMany(snapshot.rows, ts);
-  log.log(`[recorder] ${new Date(ts).toISOString()} stored ${n} carparks`);
+  const pruned = db.prune(ts);
+  log.log(`[recorder] ${new Date(ts).toISOString()} stored ${n} carparks${pruned ? `, pruned ${pruned} old rows` : ''}`);
   return n;
 }
 

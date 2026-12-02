@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openDb } from './db.js';
-import { fetchAvailability, loadCarparks } from './hdb.js';
+import { fetchAvailability as defaultFetchAvailability, loadCarparks as defaultLoadCarparks } from './hdb.js';
 import { searchPlaces } from './geocode.js';
 import { buildNearby, HORIZONS } from './nearby.js';
 import { inSingapore } from './geo.js';
@@ -50,7 +50,32 @@ async function serveStatic(pathname, res) {
   }
 }
 
-export function createApp({ db }) {
+const SEARCH_LIMIT = 20; // Online searches per client per minute.
+const SEARCH_WINDOW_MS = 60000;
+
+/** Sliding-window limiter keyed by client address. */
+export function createLimiter(limit, windowMs) {
+  const hits = new Map();
+  return (key, now = Date.now()) => {
+    const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
+    if (recent.length >= limit) {
+      hits.set(key, recent);
+      return false;
+    }
+    recent.push(now);
+    hits.set(key, recent);
+    if (hits.size > 5000) hits.delete(hits.keys().next().value);
+    return true;
+  };
+}
+
+export function createApp({
+  db,
+  loadCarparks = defaultLoadCarparks,
+  fetchAvailability = defaultFetchAvailability,
+  search = searchPlaces,
+}) {
+  const allowSearch = createLimiter(SEARCH_LIMIT, SEARCH_WINDOW_MS);
   return createServer(async (req, res) => {
     if (req.method !== 'GET') {
       res.writeHead(405, { Allow: 'GET', ...SECURITY_HEADERS });
@@ -59,9 +84,12 @@ export function createApp({ db }) {
     const url = new URL(req.url, 'http://localhost');
     try {
       if (url.pathname === '/api/search') {
+        if (!allowSearch(req.socket.remoteAddress ?? 'unknown')) {
+          return sendJson(res, 429, { error: 'Too many searches. Wait a minute and try again.' });
+        }
         const carparks = await loadCarparks();
-        const results = await searchPlaces(url.searchParams.get('q'), carparks);
-        return sendJson(res, 200, { results });
+        const { results, unavailable } = await search(url.searchParams.get('q'), carparks);
+        return sendJson(res, 200, { results, unavailable });
       }
       if (url.pathname === '/api/nearby') {
         const lat = parseCoord(url.searchParams.get('lat'), -90, 90);

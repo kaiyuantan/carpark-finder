@@ -42,7 +42,8 @@ const wazeUrl = (c) => `https://waze.com/ul?ll=${c.lat},${c.lon}&navigate=yes`;
 function describe(c) {
   const trend = TREND_LABEL[c.trend];
   const lots = horizon === 0 ? `${c.lots} of ${c.total} lots` : `~${c.expectedLots} lots expected (${c.lots} now)`;
-  return [lots, `${c.walkMin} min walk`, trend].filter(Boolean).join(' · ');
+  const stale = c.stale ? `reading ${Math.round(c.ageMin / 60)} h old` : '';
+  return [lots, `${c.walkMin} min walk`, trend, stale].filter(Boolean).join(' · ');
 }
 
 function renderBest(c) {
@@ -78,11 +79,16 @@ async function loadNearby() {
       setStatus('No HDB carparks within 500 m. Try a nearby block or landmark.');
       return;
     }
-    const [best, ...rest] = data.items;
-    renderBest(best);
-    for (const c of rest) listEl.append(renderRow(c));
+    // Only a carpark that is not probably full, with a fresh reading, deserves the Best bet card.
+    const hasBest = data.items[0].tier !== 'unlikely' && !data.items[0].stale;
+    const rows = hasBest ? data.items.slice(1) : data.items;
+    if (hasBest) renderBest(data.items[0]);
+    for (const c of rows) listEl.append(renderRow(c));
     const noHistory = data.historyStats.snapshots === 0;
-    setStatus(`${data.items.length} carparks within 500 m of ${destination.name}.${noHistory && horizon > 0 ? ' Predictions use the current trend only until history builds up.' : ''}`);
+    const base = hasBest
+      ? `${data.items.length} carparks within 500 m of ${destination.name}.`
+      : `No likely carpark within 500 m of ${destination.name}. These are the nearest, all probably full.`;
+    setStatus(`${base}${noHistory && horizon > 0 ? ' Predictions use the current trend only until history builds up.' : ''}`);
   } catch (err) {
     if (id === requestId) setStatus(err.message, true);
   }
@@ -102,8 +108,12 @@ form.addEventListener('submit', async (e) => {
   setStatus('Searching…');
   suggestions.hidden = true;
   try {
-    const { results } = await api('/api/search', { q });
-    if (results.length === 0) return setStatus('No matching place in Singapore. Try a block number or landmark.', true);
+    const { results, unavailable } = await api('/api/search', { q });
+    if (results.length === 0) {
+      return setStatus(unavailable
+        ? 'Place search is temporarily unavailable. Try an HDB block address such as "Blk 270".'
+        : 'No matching place in Singapore. Try a block number or landmark.', true);
+    }
     if (results.length === 1) return choose(results[0]);
     suggestions.replaceChildren(...results.map((r) => {
       const b = el('button', { type: 'button', text: r.name });
@@ -118,6 +128,9 @@ form.addEventListener('submit', async (e) => {
 });
 
 $('locate').addEventListener('click', () => {
+  if (!window.isSecureContext) {
+    return setStatus('Your browser only shares location on HTTPS or localhost. Search for a place instead.', true);
+  }
   if (!navigator.geolocation) return setStatus('This browser cannot share your location.', true);
   setStatus('Finding your location…');
   navigator.geolocation.getCurrentPosition(

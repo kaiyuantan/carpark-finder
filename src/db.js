@@ -5,6 +5,7 @@ import { DEFAULT_DB_PATH } from './paths.js';
 
 const SGT_OFFSET = '+8 hours';
 const HISTORY_DAYS = 14;
+const RETENTION_DAYS = HISTORY_DAYS + 1;
 
 export function openDb(path = DEFAULT_DB_PATH) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
@@ -23,12 +24,16 @@ export function openDb(path = DEFAULT_DB_PATH) {
   const recent = db.prepare('SELECT ts, lots FROM snapshots WHERE carpark_no = ? AND ts >= ? ORDER BY ts');
   // Mean lots at the same Singapore weekday and hour over the last two weeks, excluding the last hour.
   const history = db.prepare(`
-    SELECT COUNT(*) AS n, AVG(lots) AS avg_lots FROM snapshots
+    SELECT COUNT(*) AS n,
+           COUNT(DISTINCT strftime('%Y-%m-%d', ts / 1000, 'unixepoch', '${SGT_OFFSET}')) AS days,
+           AVG(lots) AS avg_lots
+    FROM snapshots
     WHERE carpark_no = ?
       AND ts >= ? AND ts < ?
       AND strftime('%w', ts / 1000, 'unixepoch', '${SGT_OFFSET}') = strftime('%w', ? / 1000, 'unixepoch', '${SGT_OFFSET}')
       AND strftime('%H', ts / 1000, 'unixepoch', '${SGT_OFFSET}') = strftime('%H', ? / 1000, 'unixepoch', '${SGT_OFFSET}')
   `);
+  const prune = db.prepare('DELETE FROM snapshots WHERE ts < ?');
   const count = db.prepare('SELECT COUNT(*) AS n, MIN(ts) AS first_ts, MAX(ts) AS last_ts FROM snapshots');
 
   return {
@@ -49,7 +54,11 @@ export function openDb(path = DEFAULT_DB_PATH) {
     history(carparkNo, nowMs) {
       const from = nowMs - HISTORY_DAYS * 86400000;
       const row = history.get(carparkNo, from, nowMs - 3600000, nowMs, nowMs);
-      return { samples: row.n, avg: row.n > 0 ? row.avg_lots : null };
+      return { samples: row.n, days: row.days, avg: row.n > 0 ? row.avg_lots : null };
+    },
+    /** Deletes snapshots older than the retention window. Returns the number removed. */
+    prune(nowMs) {
+      return Number(prune.run(nowMs - RETENTION_DAYS * 86400000).changes);
     },
     stats() {
       const row = count.get();
