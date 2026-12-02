@@ -1,0 +1,14 @@
+{
+  "name": "carpark-finder",
+  "version": "0.1.0",
+  "description": "Find a Singapore HDB carpark that probably has space when you arrive.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "start": "node src/server.js",
+    "record": "node src/recorder.js",
+    "test": "node --test test/"
+  },
+  "license": "MIT"
+}
