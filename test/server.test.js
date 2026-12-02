@@ -80,6 +80,19 @@ test('search passes results through and rate limits per client', async () => {
   assert.ok(searchCalls <= 21);
 });
 
+test('local suggestions use HDB addresses only and skip the geocoder and its rate limit', async () => {
+  const before = searchCalls;
+  for (let i = 0; i < 30; i += 1) {
+    const res = await fetch(`${base}/api/search?q=near&local=1`);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.deepEqual(body.results.map((r) => r.name), ['BLK 1 NEAR']);
+  }
+  assert.equal(searchCalls, before);
+  const short = await (await fetch(`${base}/api/search?q=ne&local=1`)).json();
+  assert.deepEqual(short.results, []);
+});
+
 test('limiter allows up to the limit inside the window then recovers', () => {
   const allow = createLimiter(2, 1000);
   assert.equal(allow('a', 0), true);

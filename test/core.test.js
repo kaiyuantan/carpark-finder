@@ -158,6 +158,21 @@ test('buildNearby filters by radius, joins locations and ranks', () => {
   db.close();
 });
 
+test('HDB address search ranks prefix matches first and bounds the query', () => {
+  const carparks = new Map([
+    ['A', { address: 'BLK 9 ZZ ALBERT HOUSE', lat: 1.3, lon: 103.85 }],
+    ['B', { address: 'ALBERT CENTRE', lat: 1.3, lon: 103.85 }],
+    ['C', { address: 'BLK 1 ALBERT MALL', lat: 1.3, lon: 103.85 }],
+  ]);
+  // Dataset order is A, B, C; the one starting with the query must come first even with limit 1.
+  assert.deepEqual(searchHdbAddresses('albert', carparks, 1).map((r) => r.name), ['ALBERT CENTRE']);
+  assert.equal('rank' in searchHdbAddresses('albert', carparks)[0], false);
+  // A huge query is truncated rather than scanned word by word.
+  const started = Date.now();
+  assert.deepEqual(searchHdbAddresses(`albert ${'x '.repeat(50000)}`, carparks), []);
+  assert.ok(Date.now() - started < 500);
+});
+
 test('HDB address search matches case-insensitively and ignores short queries', () => {
   const carparks = new Map([['ACB', { address: 'BLK 270/271 ALBERT CENTRE BASEMENT CAR PARK', lat: 1.3, lon: 103.85 }]]);
   assert.equal(searchHdbAddresses('albert centre', carparks).length, 1);

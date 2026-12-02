@@ -15,6 +15,10 @@ let destination = null; // { name, lat, lon }
 let horizon = 0;
 let requestId = 0;
 let searchId = 0;
+let suggestId = 0;
+let suggestTimer = 0;
+const MIN_SUGGEST_CHARS = 3;
+const SUGGEST_DELAY_MS = 200;
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -48,7 +52,7 @@ function describe(c) {
   const lots = horizon === 0 ? `${c.lots} of ${c.total} lots` : `~${c.expectedLots} lots expected (${c.lots} now)`;
   const age = c.ageMin >= 90 ? `${Math.round(c.ageMin / 60)} h` : `${c.ageMin} min`;
   const stale = c.stale ? `reading ${age} old` : '';
-  return [lots, `${c.walkMin} min walk`, trend, stale].filter(Boolean).join(' · ');
+  return [lots, `${c.walkMin} min walk away`, trend, stale].filter(Boolean).join(' · ');
 }
 
 function renderBest(c) {
@@ -107,8 +111,23 @@ async function loadNearby() {
   }
 }
 
+function showSuggestions(places) {
+  suggestions.replaceChildren(...places.map((r) => {
+    const b = el('button', { type: 'button', text: r.name });
+    b.addEventListener('click', () => choose(r));
+    return el('li', {}, b);
+  }));
+  suggestions.hidden = places.length === 0;
+}
+
+function dropPendingSuggestions() {
+  clearTimeout(suggestTimer);
+  suggestId += 1;
+}
+
 function choose(place) {
   searchId += 1; // Drop any search still in flight.
+  dropPendingSuggestions();
   destination = place;
   suggestions.hidden = true;
   input.value = place.name;
@@ -120,6 +139,7 @@ form.addEventListener('submit', async (e) => {
   const q = input.value.trim();
   if (q.length < 3) return setStatus('Type at least 3 characters.', true);
   const id = ++searchId;
+  dropPendingSuggestions();
   setStatus('Searching…');
   suggestions.hidden = true;
   try {
@@ -131,16 +151,60 @@ form.addEventListener('submit', async (e) => {
         : 'No matching place in Singapore. Try a block number or landmark.', true);
     }
     if (results.length === 1) return choose(results[0]);
-    suggestions.replaceChildren(...results.map((r) => {
-      const b = el('button', { type: 'button', text: r.name });
-      b.addEventListener('click', () => choose(r));
-      return el('li', {}, b);
-    }));
-    suggestions.hidden = false;
+    showSuggestions(results);
     setStatus('Pick the right place.');
   } catch (err) {
     if (id === searchId) setStatus(err.message, true);
   }
+});
+
+// Suggestions while typing come from the HDB address list only (instant, no online lookup).
+input.addEventListener('input', () => {
+  dropPendingSuggestions();
+  const id = suggestId;
+  const q = input.value.trim();
+  if (q.length < MIN_SUGGEST_CHARS) {
+    suggestions.hidden = true;
+    return;
+  }
+  suggestTimer = setTimeout(async () => {
+    try {
+      const { results } = await api('/api/search', { q, local: '1' });
+      if (id === suggestId) showSuggestions(results);
+    } catch {
+      // Suggestions are a convenience; pressing Search reports real errors.
+    }
+  }, SUGGEST_DELAY_MS);
+});
+
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown' && !suggestions.hidden) {
+    e.preventDefault();
+    suggestions.querySelector('button')?.focus();
+  } else if (e.key === 'Escape') {
+    dropPendingSuggestions(); // Otherwise a pending timer reopens the list.
+    suggestions.hidden = true;
+  }
+});
+
+suggestions.addEventListener('keydown', (e) => {
+  const buttons = [...suggestions.querySelectorAll('button')];
+  const i = buttons.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    buttons[Math.min(i + 1, buttons.length - 1)]?.focus();
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    (i > 0 ? buttons[i - 1] : input).focus();
+  } else if (e.key === 'Escape') {
+    dropPendingSuggestions();
+    suggestions.hidden = true;
+    input.focus();
+  }
+});
+
+document.addEventListener('click', (e) => {
+  if (!form.contains(e.target) && !suggestions.contains(e.target)) suggestions.hidden = true;
 });
 
 $('locate').addEventListener('click', () => {

@@ -63,3 +63,5 @@ A static build runs entirely in the browser at `https://<user>.github.io/carpark
 - `.github/workflows/record.yml` runs every 15 minutes and keeps the last hour of lot counts on the `data` branch (one force-pushed commit, so no history builds up). The page reads that file to work out whether a carpark is filling up.
 
 Differences from the Node server: there is no long-term history, so the 15 and 30 minute predictions use the recent trend only. GitHub can delay scheduled runs by several minutes and pauses them after 60 days without repository activity, in which case trends disappear until you re-enable the workflow. Without the recorder data the page still shows live counts.
+
+Trends on the Pages site lag by up to about five minutes, because the recorder file is served through GitHub's raw CDN.

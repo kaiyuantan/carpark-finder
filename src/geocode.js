@@ -21,18 +21,20 @@ let queue = Promise.resolve();
 
 /** Matches HDB carpark addresses first, so block-number searches need no network call. */
 export function searchHdbAddresses(q, carparks, limit = 5) {
-  const needle = q.trim().toUpperCase();
+  const needle = q.trim().slice(0, MAX_QUERY_LENGTH).toUpperCase(); // Cap the work a caller can force.
   if (needle.length < MIN_QUERY_LENGTH) return [];
   // Every word must appear somewhere in the address, so "blk 270 albert centre" matches "BLK 270/271 ALBERT CENTRE ...".
   const words = needle.split(/\s+/).filter(Boolean);
   const hits = [];
   for (const c of carparks.values()) {
     if (c.address && words.every((w) => c.address.includes(w))) {
-      hits.push({ name: c.address, lat: c.lat, lon: c.lon, source: 'hdb' });
-      if (hits.length >= limit) break;
+      // Rank before limiting, so the best matches are not cut off by dataset order.
+      const rank = c.address.startsWith(needle) ? 0 : c.address.includes(needle) ? 1 : 2;
+      hits.push({ rank, name: c.address, lat: c.lat, lon: c.lon, source: 'hdb' });
     }
   }
-  return hits;
+  hits.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
+  return hits.slice(0, limit).map(({ rank, ...hit }) => hit);
 }
 
 function throttled(fn) {

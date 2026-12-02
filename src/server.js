@@ -6,7 +6,7 @@ import { openDb } from './db.js';
 import {
   DataSourceError, fetchAvailability as defaultFetchAvailability, loadCarparks as defaultLoadCarparks,
 } from './hdb.js';
-import { searchPlaces } from './geocode.js';
+import { searchHdbAddresses, searchPlaces } from './geocode.js';
 import { buildNearby, HORIZONS } from './nearby.js';
 import { inSingapore } from './geo.js';
 import { startRecorder, DEFAULT_INTERVAL_MIN } from './recorder.js';
@@ -52,6 +52,8 @@ async function serveStatic(pathname, res) {
   }
 }
 
+const SUGGESTION_LIMIT = 6;
+const SUGGEST_LIMIT = 300; // Typing suggestions per client per minute.
 const SEARCH_LIMIT = 20; // Online searches per client per minute.
 const SEARCH_WINDOW_MS = 60000;
 
@@ -78,6 +80,7 @@ export function createApp({
   search = searchPlaces,
 }) {
   const allowSearch = createLimiter(SEARCH_LIMIT, SEARCH_WINDOW_MS);
+  const allowSuggest = createLimiter(SUGGEST_LIMIT, SEARCH_WINDOW_MS);
   return createServer(async (req, res) => {
     if (req.method !== 'GET') {
       res.writeHead(405, { Allow: 'GET', ...SECURITY_HEADERS });
@@ -86,6 +89,15 @@ export function createApp({
     const url = new URL(req.url, 'http://localhost');
     try {
       if (url.pathname === '/api/search') {
+        if (url.searchParams.get('local') === '1') {
+          // Suggestions while typing use the HDB address list only (no online geocoder), so the limit is generous.
+          if (!allowSuggest(req.socket.remoteAddress ?? 'unknown')) {
+            return sendJson(res, 429, { error: 'Too many requests. Wait a minute and try again.' });
+          }
+          const carparks = await loadCarparks();
+          const results = searchHdbAddresses(url.searchParams.get('q') ?? '', carparks, SUGGESTION_LIMIT);
+          return sendJson(res, 200, { results, unavailable: false });
+        }
         if (!allowSearch(req.socket.remoteAddress ?? 'unknown')) {
           return sendJson(res, 429, { error: 'Too many searches. Wait a minute and try again.' });
         }

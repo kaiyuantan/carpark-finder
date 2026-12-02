@@ -5,12 +5,14 @@ import {
   AVAILABILITY_URL, DataSourceError, downloadCarparks, getJson, parseAvailability,
 } from './src/feed.js';
 import { buildNearby, HORIZONS } from './src/nearby.js';
-import { searchPlaces } from './src/geocode.js';
+import { searchHdbAddresses, searchPlaces } from './src/geocode.js';
 import { inSingapore } from './src/geo.js';
 
 const CARPARKS_KEY = 'carparks-v1';
 const CARPARKS_TTL_MS = 7 * 86400000;
 const AVAILABILITY_TTL_MS = 60000;
+const SUGGESTION_LIMIT = 6;
+const RETRY_AFTER_MS = 10000;
 const SOURCE_DOWN = 'Could not reach the carpark data source. Try again shortly.';
 
 function readStore() {
@@ -32,7 +34,9 @@ function writeStore(value) {
 const toMap = (carparks) => new Map(carparks.map((c) => [c.no, c]));
 
 let carparksPromise = null;
+let carparksFailure = null; // { at, err }: stops a failing download being retried on every keystroke.
 function loadCarparks() {
+  if (carparksFailure && Date.now() - carparksFailure.at < RETRY_AFTER_MS) return Promise.reject(carparksFailure.err);
   carparksPromise ??= (async () => {
     const cached = readStore();
     const usable = Array.isArray(cached?.carparks);
@@ -45,8 +49,12 @@ function loadCarparks() {
       if (usable) return toMap(cached.carparks); // An old list beats no list.
       throw err;
     }
-  })().catch((err) => {
-    carparksPromise = null; // Let the next request retry.
+  })().then((map) => {
+    carparksFailure = null;
+    return map;
+  }, (err) => {
+    carparksPromise = null; // Allow a retry, but not immediately.
+    carparksFailure = { at: Date.now(), err };
     throw err;
   });
   return carparksPromise;
@@ -70,7 +78,10 @@ async function loadRecent() {
       const res = await fetch(RECENT_URL, { cache: 'no-cache' });
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data.snapshots)) snapshots = data.snapshots;
+        if (Array.isArray(data.snapshots)) {
+          // A malformed entry should cost the trend, not the whole lookup.
+          snapshots = data.snapshots.filter((s) => Number.isFinite(s?.ts) && s.lots && typeof s.lots === 'object');
+        }
       }
     } catch {
       // Recorder data is optional.
@@ -118,7 +129,14 @@ async function nearby(params) {
 /** Mirrors the server: path and query params in, the JSON body out, or an Error with a user-facing message. */
 export async function handle(path, params) {
   try {
-    if (path === '/api/search') return await searchPlaces(params.q, await loadCarparks());
+    if (path === '/api/search') {
+      const carparks = await loadCarparks();
+      if (params.local === '1') {
+        // Typing suggestions stay local: Nominatim's policy forbids autocomplete-style requests.
+        return { results: searchHdbAddresses(String(params.q ?? ''), carparks, SUGGESTION_LIMIT), unavailable: false };
+      }
+      return await searchPlaces(params.q, carparks);
+    }
     if (path === '/api/nearby') return await nearby(params);
   } catch (err) {
     if (err instanceof DataSourceError) throw new Error(SOURCE_DOWN, { cause: err });
