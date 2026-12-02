@@ -92,9 +92,12 @@ async function loadNearby() {
     if (hasBest) renderBest(data.items[0]);
     for (const c of rows) listEl.append(renderRow(c));
     const noHistory = data.historyStats.snapshots === 0;
-    const base = hasBest
-      ? `${data.items.length} carparks within 500 m of ${destination.name}.`
-      : `No likely carpark within 500 m of ${destination.name}. These are the nearest, all probably full.`;
+    let base = `${data.items.length} carparks within 500 m of ${destination.name}.`;
+    if (!hasBest) {
+      base = data.items[0].stale
+        ? `Live readings near ${destination.name} are out of date, so no Best bet. Treat the counts below with care.`
+        : `No likely carpark within 500 m of ${destination.name}. These are the nearest, all probably full.`;
+    }
     setStatus(`${base}${noHistory && horizon > 0 ? ' Predictions use the current trend only until history builds up.' : ''}`);
   } catch (err) {
     if (id === requestId) setStatus(err.message, true);
@@ -102,6 +105,7 @@ async function loadNearby() {
 }
 
 function choose(place) {
+  searchId += 1; // Drop any search still in flight.
   destination = place;
   suggestions.hidden = true;
   input.value = place.name;
