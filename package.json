@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node src/server.js",
     "record": "node src/recorder.js",
-    "test": "node --test test/",
+    "test": "node --test",
     "build:pages": "node scripts/build-pages.js"
   },
   "license": "MIT"
